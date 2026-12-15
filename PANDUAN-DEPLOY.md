@@ -165,8 +165,10 @@ Firebase Console → **Authentication → Settings → Authorized domains → Ad
 cd /d "D:\DATA D\!! Application Project\Santri TPQ\data-santri"
 firebase deploy --only firestore:rules
 ```
-Jangan lagi menjalankan `firebase deploy` tanpa `--only firestore:rules`, supaya alamat lama tidak ikut ter-update.
+Perintah `firebase deploy` (tanpa `--only`) sekarang aman: ia mengirim aturan database **dan** halaman pemberitahuan
+"sudah pindah alamat" (folder `pindah-alamat/`) ke alamat lama `data-santri-979e8.web.app`.
 
 ### Catatan
-- Alamat lama `data-santri-979e8.web.app` tetap bisa dibuka dengan versi terakhirnya. Bagikan alamat Vercel yang baru ke wali.
+- Alamat lama `data-santri-979e8.web.app` menampilkan pemberitahuan pindah alamat + tombol ke alamat baru
+  (otomatis dialihkan setelah 10 detik). Isi halaman ada di `pindah-alamat/index.html`, dikirim dengan `firebase deploy --only hosting`.
 - `firebase-config.js` ikut tersimpan di GitHub. Isinya bukan password (keamanan dijaga oleh `firestore.rules`), tapi repository tetap disarankan **private**.
