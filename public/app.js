@@ -1695,6 +1695,17 @@ function resetReqHTML() {
   return '<section class="card" style="border:1.5px solid var(--gold)"><div class="card-head"><h2>Permintaan lupa password</h2><span class="pill wait">' + S.resets.length + ' baru</span></div>' +
     S.resets.slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map((r) => '<div class="li acc" id="req-' + esc(r.id) + '"><div class="grow"><div class="t">' + esc(r.nama) + '</div><div class="s">WA: ' + esc(r.wa || '-') + (r.pesan ? ' · ' + esc(r.pesan) : '') + ' · ' + esc(fmtMid(String(r.createdAt).slice(0, 10))) + '</div></div><div class="row" style="gap:6px"><button class="btn sm" data-act="req-reset" data-id="' + esc(r.id) + '">Buat password sementara</button><button class="btn sm danger" data-act="req-del" data-id="' + esc(r.id) + '" aria-label="Hapus permintaan">' + ic('trash') + '</button></div></div>').join('') + '</section>';
 }
+// akun wali: pilih dari daftar tarik-turun agar halaman Pengaturan tetap ringkas
+function waliAccHTML(list, item, santriName) {
+  if (S.accWali && !list.some((u) => u.uid === S.accWali)) S.accWali = '';
+  const sel = list.find((u) => u.uid === S.accWali);
+  return '<section class="card" id="akun-wali"><div class="card-head"><h2>Akun wali santri</h2><span class="muted small">' + list.length + ' akun</span></div>' +
+    (list.length ? '<div class="field"><label for="acc-wali">Pilih akun wali</label><select class="input" id="acc-wali"><option value="">— Pilih nama santri (' + list.length + ' akun) —</option>' +
+      list.map((u) => '<option value="' + esc(u.uid) + '"' + (u.uid === S.accWali ? ' selected' : '') + '>' + esc(u.name) + '</option>').join('') + '</select></div>' +
+      (sel ? '<div class="list">' + item(sel, esc(santriName(sel))) + '</div>' : '<p class="hint" style="margin:0">Pilih nama untuk melihat akun, reset password, atau menghapusnya.</p>') +
+      '<p class="hint" style="margin:0">Menghapus akun wali juga menghapus data santri dan riwayat progresnya.</p>'
+      : '<div class="empty">Belum ada akun wali.</div>') + '</section>';
+}
 function accountsHTML() {
   const me = S.user.uid;
   const staff = S.users.filter((u) => u.role !== 'wali').sort((a, b) => a.name.localeCompare(b.name));
@@ -1719,8 +1730,7 @@ function accountsHTML() {
     pending.map(pendItem).join('') + '</section>' : '';
   return pendSec + '<section class="card"><div class="card-head"><h2>Akun pengurus (Admin &amp; Ustadz)</h2><button class="btn sm" data-act="staff-new">' + ic('plus') + 'Tambah akun</button></div><p class="hint" style="margin:0">Akun pengurus tidak terhubung ke data santri. Login memakai nama akun dan password dari Admin.</p>' +
     '<div class="list">' + staff.map((u) => item(u, roleSel(u))).join('') + '</div></section>' +
-    '<section class="card"><div class="card-head"><h2>Akun wali santri</h2><span class="muted small">' + wali.length + ' akun</span></div><p class="hint" style="margin:0">Menghapus akun wali juga menghapus data santri dan riwayat progresnya.</p>' +
-    (wali.length ? '<div class="list">' + wali.filter((u) => u.approved !== false).map((u) => item(u, esc(santriName(u)))).join('') + '</div>' : '<div class="empty">Belum ada akun wali.</div>') + '</section>';
+    waliAccHTML(wali.filter((u) => u.approved !== false), item, santriName);
 }
 function staffFormHTML() {
   return '<h2>Tambah akun pengurus</h2><form id="f-staff" class="form-col" novalidate><div class="field"><label for="st-nama">Nama akun</label><input class="input" id="st-nama" placeholder="Contoh: Hasan"><span class="hint">Cukup nama saja; sebutan &ldquo;Ustadz&rdquo; ditambahkan otomatis. Nama ini dipakai saat login.</span></div>' +
@@ -2157,6 +2167,7 @@ document.addEventListener('submit', (e) => {
 document.addEventListener('change', async (e) => {
   const t = e.target;
   if (t.id === 'in-santri') { S.form = newForm(t.value); render(); return; }
+  if (t.id === 'acc-wali') { S.accWali = t.value; render(); const el = document.getElementById('acc-wali'); if (el) el.focus(); return; }
   if (t.id === 'ps-santri') { S.selSantri = t.value; render(); const el = document.getElementById('ps-santri'); if (el) el.focus(); return; }
   if (t.id === 'in-tgl') { syncForm(); render(); return; }
   if (t.id === 'isi-date') { syncForm(); S.isiDate = t.value || todayISO(); S.quick = null; S.form = S.form ? newForm(S.form.santriId) : null; render(); return; }
