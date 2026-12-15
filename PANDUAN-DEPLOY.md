@@ -85,6 +85,11 @@ Perintah ini sekaligus meng-upload aturan keamanan database (`firestore.rules`).
 - Ketuk lonceng: daftar pemberitahuan muncul dan angka merah hilang. Ketuk satu pemberitahuan untuk langsung membuka bagian yang dimaksud.
 - **Bersihkan** mengosongkan daftar di lonceng; semuanya tetap ada di **Lihat semua riwayat** (disimpan 30 hari, bisa dihapus).
 
+### Masuk dengan sidik jari
+- Setelah masuk dengan password, aplikasi menawarkan **Aktifkan sidik jari** (bisa juga lewat Profil / Pengaturan → Masuk dengan sidik jari).
+- Berikutnya cukup ketuk ikon sidik jari di samping tombol **Masuk**. Berlaku per HP (Chrome Android / Safari iPhone dengan sensor sidik jari atau Face ID); satu HP menyimpan satu akun.
+- Sidik jari tidak dikirim ke aplikasi. Jika password diganti di HP lain atau direset Admin, sidik jari otomatis dimatikan dan perlu diaktifkan lagi.
+
 ### Lupa password
 - Pengguna menekan **Lupa password?** di halaman login dan mengisi nama + nomor WhatsApp.
 - Admin melihat permintaan di **Pengaturan → Permintaan lupa password** → **Buat password sementara** →

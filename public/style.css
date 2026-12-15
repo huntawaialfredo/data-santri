@@ -470,3 +470,17 @@ tr.hl td{background:var(--gold-bg)}
   .notif-panel{position:fixed;left:12px;right:12px;width:auto;top:72px}
 }
 .np-head .grow{flex:1;min-width:0}
+
+/* ---------- v6: masuk dengan sidik jari ---------- */
+.masuk-row{display:flex;gap:10px;align-items:stretch}
+.masuk-row .btn{flex:1}
+.fpbtn{width:56px;flex:none;border-radius:14px;border:0;background:var(--ok-bg);color:var(--pri);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.fpbtn .ic{width:28px;height:28px}
+.fpbtn.sm{width:48px}
+.fpbtn.sm .ic{width:24px;height:24px}
+.fpbtn:hover{filter:brightness(.96)}
+.fpbtn:disabled{opacity:.6}
+.fpcircle{width:76px;height:76px;border-radius:50%;background:var(--ok-bg);color:var(--pri);display:flex;align-items:center;justify-content:center;margin:0 auto 8px}
+.fpcircle .ic{width:40px;height:40px}
+.fpmini{width:42px;height:42px;flex:none;border-radius:12px;background:var(--ok-bg);color:var(--pri);display:flex;align-items:center;justify-content:center}
+.fpmini .ic{width:22px;height:22px}

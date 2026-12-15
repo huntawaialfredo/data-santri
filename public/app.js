@@ -87,6 +87,7 @@ const ICONS = {
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/>',
   edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/>',
   x: '<path d="M18 6L6 18M6 6l12 12"/>',
+  finger: '<path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>',
   hist: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
   userplus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>'
@@ -614,6 +615,87 @@ function statusPill(p) {
 }
 const statusText = (p) => (!p.hadir ? '' : p.status === 'Diulang' ? '<span class="st-ulang">Diulang</span>' : '<span class="st-lanjut">Lanjut</span>');
 
+/* ---------- masuk dengan sidik jari ----------
+   Memakai sensor HP lewat WebAuthn (passkey bawaan browser). Sidik jari tidak pernah keluar dari HP;
+   browser hanya memastikan pemilik HP yang menyentuh. Setelah lolos, aplikasi memakai nama & password
+   yang disimpan terenkripsi di HP ini (kunci AES tidak bisa diekspor, disimpan di IndexedDB). */
+const FPX = { ok: false, key: 'ds-fp' };
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+function fpGet() { try { return JSON.parse(localStorage.getItem(FPX.key) || 'null'); } catch (e) { return null; } }
+function fpSet(v) { try { if (v) localStorage.setItem(FPX.key, JSON.stringify(v)); else localStorage.removeItem(FPX.key); } catch (e) { /* abaikan */ } }
+function fpSkipKey(nama) { return 'ds-fp-skip-' + slug(nama); }
+function fpDb() {
+  return new Promise((res, rej) => { const r = indexedDB.open('ds-fp-db', 1); r.onupgradeneeded = () => r.result.createObjectStore('keys'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+}
+async function fpKey(create) {
+  const db = await fpDb();
+  const get = () => new Promise((res, rej) => { const t = db.transaction('keys').objectStore('keys').get('k'); t.onsuccess = () => res(t.result); t.onerror = () => rej(t.error); });
+  let k = await get();
+  if (!k && create) {
+    k = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    await new Promise((res, rej) => { const t = db.transaction('keys', 'readwrite').objectStore('keys').put(k, 'k'); t.onsuccess = res; t.onerror = () => rej(t.error); });
+  }
+  return k;
+}
+async function fpInit() {
+  try {
+    FPX.ok = !!(window.isSecureContext && window.PublicKeyCredential && window.indexedDB && window.crypto && crypto.subtle &&
+      await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());
+  } catch (e) { FPX.ok = false; }
+}
+async function fpEnroll(nama, pass, staff, label) {
+  const uid = S.user ? S.user.uid : '';
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'Data Santri Al-Falah', id: location.hostname },
+    user: { id: crypto.getRandomValues(new Uint8Array(16)), name: nama, displayName: label || nama },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000 } });
+  const k = await fpKey(true); const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(pass));
+  fpSet({ id: b64(cred.rawId), uid, nama, staff: !!staff, label: label || nama, iv: b64(iv), ct: b64(ct), at: new Date().toISOString() });
+}
+async function fpUpdatePass(pass) {
+  const f = fpGet(); if (!f || !S.user || f.uid !== S.user.uid) return;
+  try { const k = await fpKey(false); if (!k) return; const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(pass)); fpSet(Object.assign(f, { iv: b64(iv), ct: b64(ct) })); } catch (e) { console.error(e); }
+}
+async function fpUnlock() {
+  const f = fpGet(); if (!f) return null;
+  await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: location.hostname, allowCredentials: [{ type: 'public-key', id: unb64(f.id) }], userVerification: 'required', timeout: 60000 } });
+  const k = await fpKey(false); if (!k) throw new Error('fp-key');
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(f.iv) }, k, unb64(f.ct));
+  return { nama: f.nama, pass: new TextDecoder().decode(pt), staff: f.staff };
+}
+// setelah login dengan password: tawarkan sidik jari (sekali per akun per HP, bila belum aktif)
+function fpAfterLogin(nama, pass, staff) {
+  if (!FPX.ok) return;
+  const f = fpGet(); if (f && slug(f.nama) === slug(nama)) { fpUpdatePass(pass); return; }
+  try { if (localStorage.getItem(fpSkipKey(nama))) return; } catch (e) { /* abaikan */ }
+  S.fpOffer = { nama, pass, staff };
+  let n = 0; const t = setInterval(() => {
+    n++; if (n > 40 || !S.fpOffer) return clearInterval(t);
+    if (S.ready && S.user && !S.loading && document.querySelector('.shell')) {
+      clearInterval(t);
+      if (S.user.mustChange || S.user.approved === false) { S.fpOffer = null; return; }
+      openModal(fpOfferHTML());
+    }
+  }, 250);
+}
+function fpOfferHTML() {
+  return '<div class="center"><div class="fpcircle">' + ic('finger') + '</div><h2>Masuk lebih cepat dengan sidik jari?</h2>' +
+    '<p class="muted" style="margin:0;line-height:1.55">Lain kali cukup sentuh sensor sidik jari HP ini, tanpa mengetik nama dan password. Sidik jari tetap tersimpan di HP Anda, tidak dikirim ke aplikasi.</p></div>' +
+    '<button class="btn block xl" data-act="fp-enroll">' + ic('finger') + 'Aktifkan sidik jari</button><button class="btn ghost block" data-act="fp-later">Nanti saja</button>' +
+    '<p class="hint" style="margin:0;text-align:center">Bisa diatur lagi di ' + (isWali() ? 'Profil' : 'Pengaturan') + ' → Masuk dengan sidik jari</p>';
+}
+function fpCardHTML() {
+  if (!FPX.ok) return '';
+  const f = fpGet();
+  const on = !!(f && S.user && f.uid === S.user.uid);
+  return '<section class="card"><div class="row"><span class="fpmini">' + ic('finger') + '</span><div class="grow"><h2 style="font-size:16px">Masuk dengan sidik jari</h2><div class="muted small">' +
+    (on ? 'Aktif di HP ini.' : f ? 'Di HP ini sedang aktif untuk akun ' + esc(f.label) + '.' : 'Belum aktif di HP ini.') + '</div></div>' +
+    (on ? '<button class="btn sm ghost" data-act="fp-off">Matikan</button>' : '<button class="btn sm" data-act="fp-setup">Aktifkan</button>') + '</div></section>';
+}
+
 /* ---------- pemberitahuan ----------
    Dihitung dari data; status (sudah dilihat / dibaca / dibersihkan) dan riwayat 30 hari
    disimpan per akun (Firestore notifState/{uid}). */
@@ -939,27 +1021,28 @@ function authHTML() {
     const tab = S.loginTab;
     const tabs = '<div class="seg" role="tablist" aria-label="Masuk sebagai"><button role="tab" data-act="login-tab" data-v="wali" aria-pressed="' + (tab === 'wali') + '">Wali santri</button><button role="tab" data-act="login-tab" data-v="staff" aria-pressed="' + (tab === 'staff') + '">Ustadz / Admin</button></div>';
     if (tab === 'wali') {
-      const changed = S.passMode === 'text';
-      const passPart = '<div class="field"><label for="l-pass" class="biglbl">2. Password</label><div class="pw"><input class="input big" id="l-pass" type="password" autocomplete="current-password"' + (changed ? '' : ' inputmode="numeric" placeholder="Contoh: 050817"') + '><button type="button" class="btn sm soft" data-act="show-pass">Lihat</button></div>' +
-        (changed ? '<span class="hint">Ketik password yang sudah Anda buat.</span>'
-          : '<div class="passinfo">Belum ganti password? Password = <b>tanggal lahir anak</b>, format <b>DDMMYY</b> (tanggal, bulan, 2 angka tahun).<br>Contoh: lahir 5 Agustus 2017 → <b>050817</b></div>') + '</div>' +
-        '<button type="button" class="linkbtn" data-act="pass-mode" data-v="' + (changed ? 'tgl' : 'text') + '">' + (changed ? 'Belum Ganti Password?' : 'Sudah Ganti Password?') + '</button>';
+      const passPart = '<div class="field"><label for="l-pass" class="biglbl">2. Password</label><div class="pw"><input class="input big" id="l-pass" type="password" autocomplete="current-password" placeholder="Password / tanggal lahir"><button type="button" class="btn sm soft" data-act="show-pass">Lihat</button></div>' +
+        '<span class="hint" style="font-size:13.5px">Belum pernah ganti? Pakai <b>tanggal lahir anak</b> (DDMMYY), contoh <b>050817</b>.</span></div>';
       body = salam + tabs + err +
         '<form id="f-login" class="form-col" novalidate data-tab="wali">' +
         '<div class="field" style="position:relative"><label for="l-nama" class="biglbl">1. Ketik nama anak</label><input class="input big" id="l-nama" autocomplete="off" placeholder="Minimal 3 huruf" aria-autocomplete="list" aria-controls="nm-sug"><div id="nm-sug" class="sug" role="listbox" aria-label="Nama santri yang cocok"></div></div>' +
-        passPart + '<div id="l-err"></div><button class="btn block xl" type="submit">Masuk</button></form>' +
+        passPart + '<div id="l-err"></div>' + masukRowHTML(true) + '</form>' +
         '<div class="row" style="justify-content:space-between"><button type="button" class="linkbtn" data-act="forgot">Lupa password?</button><button type="button" class="linkbtn" data-act="go-register">Belum punya akun? Daftar</button></div>';
     } else {
       body = salam + tabs + err +
         '<form id="f-login" class="form-col" novalidate data-tab="staff">' +
         '<div class="field"><label for="l-nama">Nama</label><input class="input" id="l-nama" autocomplete="username" placeholder="Contoh: Hasan"><span class="hint">Cukup ketik nama, tanpa kata &ldquo;Ustadz&rdquo;.</span></div>' +
         '<div class="field"><label for="l-pass">Password</label><div class="pw"><input class="input" id="l-pass" type="password" autocomplete="current-password"><button type="button" class="btn sm soft" data-act="show-pass">Lihat</button></div></div>' +
-        '<div id="l-err"></div><button class="btn block" type="submit">Masuk</button></form>' +
+        '<div id="l-err"></div>' + masukRowHTML(false) + '</form>' +
         '<button type="button" class="linkbtn" data-act="forgot">Lupa password?</button>';
     }
   }
   const demo = DEMO ? '<div class="demo"><div class="small"><b>Mode demo</b> · data contoh, tidak tersimpan. Coba masuk sebagai:</div><div class="row"><button class="btn sm soft" data-act="demo" data-role="admin">Admin</button><button class="btn sm soft" data-act="demo" data-role="ustadz">Ustadz</button><button class="btn sm soft" data-act="demo" data-role="wali">Wali</button></div><div class="hint">Atau coba manual: ketik <b>ahm</b>, pilih Ahmad Fauzan, password <b>050817</b>. Pengurus: <b>Hasan</b> / <b>ustadz123</b></div></div>' : '';
   return '<main class="auth">' + head + '<div class="auth-card">' + body + '</div>' + demo + '</main>';
+}
+function masukRowHTML(big) {
+  return '<div class="masuk-row"><button class="btn block' + (big ? ' xl' : '') + '" type="submit">Masuk</button>' +
+    (FPX.ok ? '<button type="button" class="fpbtn' + (big ? '' : ' sm') + '" data-act="fp-login" aria-label="Masuk dengan sidik jari" title="Masuk dengan sidik jari">' + ic('finger') + '</button>' : '') + '</div>';
 }
 function suggestNames(q) {
   const box = document.getElementById('nm-sug'); if (!box) return;
@@ -1291,7 +1374,7 @@ function pageProfil() {
   return '<section class="card" style="flex-direction:row;align-items:center;gap:14px"><span class="avatar lg gold">' + esc(initials((s.namaWali || S.user.name).replace(/^(bapak|ibu|bpk|bu)\s+/i, ''))) + '</span><div><h2 style="font-size:19px">' + esc(s.namaWali || 'Wali santri') + '</h2><div class="muted">Wali Ananda ' + esc(panggil(s)) + '</div></div></section>' +
     '<section class="card" style="background:var(--deep);color:#fff"><div class="row"><div class="iconbox" style="background:rgba(231,200,115,.16);color:var(--gold)">' + ic('pdf') + '</div><div style="flex:1"><h2>Rapor bulanan</h2><div class="small" style="color:#CFE0D8">Kehadiran, progres, dan pesan ustadz dalam 1 file PDF</div></div></div>' +
     '<label class="sr" for="rp-month">Bulan</label><select class="input" id="rp-month" style="background:#fff;color:#13241F">' + months.map((m) => '<option value="' + m[0] + '">' + m[1] + '</option>').join('') + '</select><button class="btn gold xl block" data-act="rapor">' + ic('down') + 'Unduh rapor</button></section>' +
-    fsCardHTML() +
+    fsCardHTML() + fpCardHTML() +
     '<section class="card" style="padding:4px 18px"><button class="row-btn" data-act="pass-modal">' + ic('lock') + '<span>Ganti password</span>' + ic('right') + '</button><button class="row-btn" data-act="theme">' + ic('moon') + '<span>Mode gelap</span><span class="toggle' + (dark ? ' on' : '') + '"></span></button><button class="row-btn out" data-act="logout">' + ic('out') + '<span>Keluar</span></button></section>';
 }
 
@@ -1655,7 +1738,7 @@ function tempPassModal(name, pass, wa) {
 function loginMsg(d, resend) {
   return 'Assalamu\'alaikum ' + (d.namaWali || 'Bapak/Ibu') + '. ' + (resend ? 'Berikut cara masuk aplikasi Data Santri Musholla Al-Falah untuk ananda ' + d.nama + '.' : 'Ananda ' + d.nama + ' sudah terdaftar di aplikasi Data Santri Musholla Al-Falah.') +
     '\n\n1. Buka: ' + appUrl() + '\n2. Pilih tab "Wali santri"\n3. Ketik 3 huruf nama anak, lalu pilih ' + d.nama + ' dari daftar\n4. Password: ' + isoToPass6(d.tglLahir) + ' (tanggal lahir DDMMYY)\n5. Ketuk Masuk' +
-    (resend ? '\n\nJika password sudah pernah diganti, pakai password Bapak/Ibu sendiri (ketuk "Sudah Ganti Password?"). Lupa password? Ketuk "Lupa password?" di halaman masuk.' : '\n\nSetelah masuk, sebaiknya ganti password di menu Profil.') + ' Jazakumullahu khairan.';
+    (resend ? '\n\nJika password sudah pernah diganti, pakai password Bapak/Ibu sendiri. Lupa password? Ketuk "Lupa password?" di halaman masuk.' : '\n\nSetelah masuk, sebaiknya ganti password di menu Profil.') + ' Jazakumullahu khairan.';
 }
 function addedModal(d, opt) {
   opt = opt || {};
@@ -1684,6 +1767,7 @@ function pagePengaturan() {
     html += '<section class="card"><div class="card-head"><h2>Jadwal kajian</h2><button class="btn sm" data-act="nav" data-route="kajian">Kelola jadwal</button></div><p class="hint" style="margin:0">Hanya Admin yang dapat menambah dan mengubah jadwal kajian.</p></section>';
   }
   html += fsCardHTML();
+  html += fpCardHTML();
   html += '<section class="card"><h2>Ubah password</h2><form id="f-pass" class="form-col" novalidate><div class="field"><label for="pw-old">Password sekarang</label><input class="input" id="pw-old" type="password" autocomplete="current-password"></div><div class="grid2"><div class="field"><label for="pw-new">Password baru</label><input class="input" id="pw-new" type="password" autocomplete="new-password"><span class="hint">Minimal 6 karakter.</span></div><div class="field"><label for="pw-new2">Ulangi password baru</label><input class="input" id="pw-new2" type="password" autocomplete="new-password"></div></div><div id="pw-err"></div><button class="btn" type="submit" style="align-self:flex-start">Simpan password</button></form></section>';
   html += '<section class="card"><button class="nav" style="color:var(--ink);padding:0" data-act="theme">' + ic('moon') + '<span>Mode gelap</span><span class="toggle' + (dark ? ' on' : '') + '"></span></button></section>';
   return html;
@@ -1726,6 +1810,29 @@ const ACT = {
   'go-register': () => { S.authView = 'register'; render(); },
   'go-login': () => { S.authView = 'login'; render(); },
   demo: async (el) => { await API.loginAs(el.dataset.role); },
+  'fp-login': async (el) => {
+    const f = fpGet();
+    if (!f) return openModal('<div class="center"><div class="fpcircle">' + ic('finger') + '</div><h2>Sidik jari belum aktif</h2><p class="muted" style="margin:0;line-height:1.55">Masuk dulu dengan nama dan password. Setelah masuk, ketuk <b>Aktifkan sidik jari</b>. Berikutnya cukup sentuh ikon ini.</p></div><button class="btn block" data-act="close-modal">Mengerti</button>');
+    showErr('l-err', '');
+    await withBusy(el, async () => {
+      let c;
+      try { c = await fpUnlock(); } catch (e) { if (e && e.name === 'NotAllowedError') return; return showErr('l-err', 'Sidik jari tidak bisa dipakai di HP ini. Silakan masuk dengan password.'); }
+      if (!c) return;
+      S.lastLoginName = c.nama;
+      try { await API.login(c.nama, c.pass, c.staff); }
+      catch (e) { fpSet(null); showErr('l-err', 'Password akun ini sudah berubah, jadi sidik jari dimatikan. Masuk dengan password, lalu aktifkan sidik jari lagi.'); }
+    });
+  },
+  'fp-enroll': async (el) => {
+    const o = S.fpOffer; if (!o) { closeModal(); return; }
+    await withBusy(el, async () => {
+      try { await fpEnroll(o.nama, o.pass, o.staff, isWali() && S.mySantri ? 'Wali Ananda ' + panggil(S.mySantri) : dispName(S.user)); S.fpOffer = null; closeModal(); render(); toast('Sidik jari aktif. Lain kali ketuk ikon sidik jari di halaman masuk.'); }
+      catch (e) { if (e && e.name === 'NotAllowedError') { toast('Dibatalkan.'); return; } closeModal(); toast('Sidik jari tidak bisa diaktifkan di HP ini.'); console.error(e); }
+    });
+  },
+  'fp-later': () => { const o = S.fpOffer; if (o) { try { localStorage.setItem(fpSkipKey(o.nama), '1'); } catch (e) { /* abaikan */ } } S.fpOffer = null; closeModal(); },
+  'fp-setup': () => openModal('<h2>Aktifkan sidik jari</h2><form id="f-fpsetup" class="form-col" novalidate><p class="small" style="margin:0">Ketik password Anda sekali untuk menghubungkan sidik jari di HP ini.</p><div class="field"><label for="fp-pw">Password</label><input class="input" id="fp-pw" type="password" autocomplete="current-password" placeholder="Password atau tanggal lahir (DDMMYY)"></div><div id="fp-err"></div><div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-act="close-modal">Batal</button><button class="btn" type="submit">' + ic('finger') + 'Lanjut</button></form>'),
+  'fp-off': () => { fpSet(null); render(); toast('Sidik jari dimatikan di HP ini.'); },
   logout: async () => { closeModal(); S.authMsg = ''; S.passMode = 'tgl'; S.authView = 'login'; S.mySantri = null; S.form = null; S.selSantri = null; S.regPrefill = null; await API.logout(); },
   nav: (el) => go(el.dataset.route),
   'go-pendaftaran': () => { go('pengaturan'); setTimeout(() => { const x = document.getElementById('pendaftaran'); if (x) x.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60); },
@@ -1882,11 +1989,12 @@ const SUBMIT = {
     if (!nama || !pass) return showErr('l-err', wali ? 'Ketik nama anak dan password.' : 'Isi nama akun dan password.');
     showErr('l-err', '');
     const bad = (e) => /invalid-credential|wrong-password|user-not-found|invalid-login/.test(e.code || '');
+    S.lastLoginName = nama;
     await withBusy(f.querySelector('[type=submit]'), async () => {
-      try { await API.login(nama, pass, !wali); }
+      try { await API.login(nama, pass, !wali); fpAfterLogin(nama, pass, !wali); }
       catch (e) {
         // password awal disimpan DDMMYYYY; wali cukup mengetik DDMMYY
-        if (bad(e) && /^\d{6}$/.test(pass)) { try { await API.login(nama, pass.slice(0, 4) + '20' + pass.slice(4), !wali); return; } catch (e2) { e = e2; } }
+        if (bad(e) && /^\d{6}$/.test(pass)) { const p8 = pass.slice(0, 4) + '20' + pass.slice(4); try { await API.login(nama, p8, !wali); fpAfterLogin(nama, p8, !wali); return; } catch (e2) { e = e2; } }
         showErr('l-err', wali && bad(e) ? 'Nama atau password tidak cocok. Pastikan nama dipilih dari daftar. Belum ganti password? Pakai tanggal lahir anak format DDMMYY.' : errText(e));
       }
     });
@@ -1972,7 +2080,7 @@ const SUBMIT = {
     const a = f.querySelector('#np-1').value, b = f.querySelector('#np-2').value;
     if (a.length < 6) return showErr('np-err', 'Password minimal 6 karakter.');
     if (a !== b) return showErr('np-err', 'Ulangi password belum sama.');
-    await withBusy(f.querySelector('[type=submit]'), async () => { try { await API.setNewPassword(a); S.user.mustChange = false; render(); popup('Password tersimpan', 'Gunakan password baru ini untuk login berikutnya.'); } catch (e) { showErr('np-err', errText(e)); } });
+    await withBusy(f.querySelector('[type=submit]'), async () => { try { await API.setNewPassword(a); fpUpdatePass(a); S.user.mustChange = false; render(); popup('Password tersimpan', 'Gunakan password baru ini untuk login berikutnya.'); } catch (e) { showErr('np-err', errText(e)); } });
   },
   'f-forgot': async (f) => {
     const nama = f.querySelector('#fg-nama').value.trim(), wa = f.querySelector('#fg-wa').value.trim(), pesan = f.querySelector('#fg-pesan').value.trim();
@@ -1986,6 +2094,18 @@ const SUBMIT = {
     if (password.length < 6) return showErr('st-err', 'Password minimal 6 karakter.');
     await withBusy(f.querySelector('[type=submit]'), async () => { try { await API.createStaffAccount({ nama, role, password }); await refresh(); tempPassModal(nama, password, ''); } catch (e) { showErr('st-err', errText(e)); } });
   },
+  'f-fpsetup': async (f) => {
+    let pass = f.querySelector('#fp-pw').value.trim(); if (!pass) return showErr('fp-err', 'Ketik password Anda.');
+    const nama = S.lastLoginName || (isWali() && S.mySantri ? S.mySantri.nama : S.user.name); const staff = !isWali();
+    await withBusy(f.querySelector('[type=submit]'), async () => {
+      // pastikan password benar sebelum disimpan
+      const bad = (e) => /invalid-credential|wrong-password|invalid-login/.test(e.code || '');
+      try { await API.changePassword(pass, pass); }
+      catch (e) { if (bad(e) && /^\d{6}$/.test(pass)) { const p8 = pass.slice(0, 4) + '20' + pass.slice(4); try { await API.changePassword(p8, p8); pass = p8; } catch (e2) { return showErr('fp-err', 'Password salah.'); } } else return showErr('fp-err', bad(e) ? 'Password salah.' : errText(e)); }
+      try { await fpEnroll(nama, pass, staff, isWali() && S.mySantri ? 'Wali Ananda ' + panggil(S.mySantri) : dispName(S.user)); S.lastLoginName = nama; closeModal(); render(); toast('Sidik jari aktif di HP ini.'); }
+      catch (e) { if (e && e.name === 'NotAllowedError') return showErr('fp-err', 'Dibatalkan.'); showErr('fp-err', 'Sidik jari tidak bisa diaktifkan di HP ini.'); }
+    });
+  },
   'f-pass': async (f) => {
     const o = f.querySelector('#pw-old').value, n = f.querySelector('#pw-new').value, n2 = f.querySelector('#pw-new2').value;
     if (!o || !n) return showErr('pw-err', 'Isi semua kolom.');
@@ -1993,8 +2113,8 @@ const SUBMIT = {
     if (n !== n2) return showErr('pw-err', 'Ulangi password baru belum sama.');
     const bad = (e) => /invalid-credential|wrong-password|invalid-login/.test(e.code || '');
     await withBusy(f.querySelector('[type=submit]'), async () => { try {
-      try { await API.changePassword(o, n); }
-      catch (e) { if (bad(e) && /^\d{6}$/.test(o.trim())) await API.changePassword(o.trim().slice(0, 4) + '20' + o.trim().slice(4), n); else throw e; } // password awal tersimpan DDMMYYYY
+      try { await API.changePassword(o, n); fpUpdatePass(n); }
+      catch (e) { if (bad(e) && /^\d{6}$/.test(o.trim())) { await API.changePassword(o.trim().slice(0, 4) + '20' + o.trim().slice(4), n); fpUpdatePass(n); } else throw e; } // password awal tersimpan DDMMYYYY
       f.reset(); showErr('pw-err', ''); popup('Password diganti', 'Gunakan password baru saat login berikutnya.'); } catch (e) { showErr('pw-err', errText(e)); } });
   },
   'f-laporan': async (f) => {
@@ -2208,6 +2328,7 @@ async function pdfSemuaSantri(sort) {
    ========================================================= */
 initTheme();
 render();
+fpInit().then(() => { if (!S.user) render(); });
 API.init(async (user, msg) => {
   closeModal();
   S.authMsg = msg || ''; if (user) S.authMsg = '';
