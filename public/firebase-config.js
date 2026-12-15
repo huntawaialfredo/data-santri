@@ -1,17 +1,15 @@
 /*
-  TEMPEL KONFIGURASI FIREBASE DI SINI
-  -----------------------------------
-  Ambil dari Firebase Console > Project settings > Your apps > SDK setup and configuration.
-  Ganti semua nilai "ISI_..." di bawah dengan nilai dari proyek Anda.
-
-  Selama apiKey masih "ISI_...", aplikasi berjalan dalam MODE DEMO
-  (data contoh, tidak tersimpan ke database).
+  KONFIGURASI FIREBASE (proyek "data santri", ID data-santri-979e8)
+  -----------------------------------------------------------------
+  Diambil dari Firebase Console > Project settings > Your apps.
+  Nilai ini memang dibaca oleh browser setiap pengunjung (bukan password);
+  keamanan data dijaga oleh firestore.rules.
 */
 window.FIREBASE_CONFIG = {
-  apiKey: "ISI_API_KEY",
-  authDomain: "ISI_PROJECT_ID.firebaseapp.com",
-  projectId: "ISI_PROJECT_ID",
-  storageBucket: "ISI_PROJECT_ID.appspot.com",
-  messagingSenderId: "ISI_SENDER_ID",
-  appId: "ISI_APP_ID"
+  apiKey: "AIzaSyDhSnxiGWcPS0WtxfYDrsVkk7RV90nVATs",
+  authDomain: "data-santri-979e8.firebaseapp.com",
+  projectId: "data-santri-979e8",
+  storageBucket: "data-santri-979e8.firebasestorage.app",
+  messagingSenderId: "872893724011",
+  appId: "1:872893724011:web:c2a8bec4517ad2af7cc82e"
 };
