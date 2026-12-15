@@ -484,3 +484,28 @@ tr.hl td{background:var(--gold-bg)}
 .fpcircle .ic{width:40px;height:40px}
 .fpmini{width:42px;height:42px;flex:none;border-radius:12px;background:var(--ok-bg);color:var(--pri);display:flex;align-items:center;justify-content:center}
 .fpmini .ic{width:22px;height:22px}
+
+/* ---------- v7: Pengaturan buka-tutup ---------- */
+.acc-cap{font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.04em;padding:6px 4px 0}
+.card.acc-group{padding:0 14px;gap:0}
+.acc{border-bottom:1px solid var(--line)}
+.acc:last-child{border-bottom:0}
+.acc-h{width:100%;display:flex;align-items:center;gap:12px;padding:12px 2px;min-height:62px;background:none;border:0;font:inherit;text-align:left;color:var(--ink);cursor:pointer}
+.acc-ic{width:38px;height:38px;flex:none;border-radius:11px;display:flex;align-items:center;justify-content:center;background:var(--ok-bg);color:var(--pri)}
+.acc-ic.gold{background:var(--gold-bg);color:var(--gold-ink)}
+.acc-ic .ic{width:19px;height:19px}
+.acc-t{display:block;font-size:15px;font-weight:800}
+.acc-s{display:block;font-size:12.5px;color:var(--muted);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acc-h .grow{min-width:0}
+.acc-badge{min-width:22px;height:22px;padding:0 7px;box-sizing:border-box;border-radius:99px;background:#B4442A;color:#fff;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.acc-chev{color:var(--muted);display:flex;transition:transform .15s}
+.acc.open .acc-chev{transform:rotate(180deg)}
+.acc.open .acc-h .acc-t{color:var(--pri)}
+.acc-b{padding:2px 2px 16px;display:flex;flex-direction:column;gap:12px}
+.acc-b section.card{background:none !important;box-shadow:none;border:0 !important;padding:0;margin:0}
+.acc-b > section.card > h2:first-child,.acc-b > section.card > .card-head > h2{display:none}
+.acc-b > section.card > .card-head{justify-content:flex-end}
+.acc-b .pend:first-of-type{border-top:0;padding-top:0}
+.acc-h .grow{flex:1}
+.acc-b > section.card > .card-head .pill,.acc-b > section.card > .card-head > .muted{display:none}
+.grow{flex:1;min-width:0}

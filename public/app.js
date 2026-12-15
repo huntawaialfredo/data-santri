@@ -88,6 +88,9 @@ const ICONS = {
   edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/>',
   x: '<path d="M18 6L6 18M6 6l12 12"/>',
   finger: '<path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>',
+  chev: '<path d="M6 9l6 6 6-6"/>',
+  typo: '<path d="M4 7V4h16v3M9 20h6M12 4v16"/>',
+  key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3L21 2M16 7l3 3"/>',
   hist: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
   userplus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>'
@@ -1706,7 +1709,7 @@ function waliAccHTML(list, item, santriName) {
       '<p class="hint" style="margin:0">Menghapus akun wali juga menghapus data santri dan riwayat progresnya.</p>'
       : '<div class="empty">Belum ada akun wali.</div>') + '</section>';
 }
-function accountsHTML() {
+function accountsHTML(parts) {
   const me = S.user.uid;
   const staff = S.users.filter((u) => u.role !== 'wali').sort((a, b) => a.name.localeCompare(b.name));
   const wali = S.users.filter((u) => u.role === 'wali').sort((a, b) => a.name.localeCompare(b.name));
@@ -1728,9 +1731,11 @@ function accountsHTML() {
   };
   const pendSec = pending.length ? '<section class="card" id="pendaftaran" style="border:2px solid var(--gold);scroll-margin-top:96px"><div class="card-head"><h2>Pendaftaran baru menunggu konfirmasi</h2><span class="pill wait">' + pending.length + '</span></div><p class="hint" style="margin:0">Pastikan pendaftar memang wali santri musholla sebelum disetujui.</p>' +
     pending.map(pendItem).join('') + '</section>' : '';
-  return pendSec + '<section class="card"><div class="card-head"><h2>Akun pengurus (Admin &amp; Ustadz)</h2><button class="btn sm" data-act="staff-new">' + ic('plus') + 'Tambah akun</button></div><p class="hint" style="margin:0">Akun pengurus tidak terhubung ke data santri. Login memakai nama akun dan password dari Admin.</p>' +
+  const staffSec = '<section class="card"><div class="card-head"><h2>Akun pengurus (Admin &amp; Ustadz)</h2><button class="btn sm" data-act="staff-new">' + ic('plus') + 'Tambah akun</button></div><p class="hint" style="margin:0">Akun pengurus tidak terhubung ke data santri. Login memakai nama akun dan password dari Admin.</p>' +
     '<div class="list">' + staff.map((u) => item(u, roleSel(u))).join('') + '</div></section>' +
-    waliAccHTML(wali.filter((u) => u.approved !== false), item, santriName);
+    '';
+  const waliSec = waliAccHTML(wali.filter((u) => u.approved !== false), item, santriName);
+  return parts ? { pend: pendSec, staff: staffSec, wali: waliSec, nStaff: staff.length, nWali: wali.filter((u) => u.approved !== false).length, nPend: pending.length } : pendSec + staffSec + waliSec;
 }
 function staffFormHTML() {
   return '<h2>Tambah akun pengurus</h2><form id="f-staff" class="form-col" novalidate><div class="field"><label for="st-nama">Nama akun</label><input class="input" id="st-nama" placeholder="Contoh: Hasan"><span class="hint">Cukup nama saja; sebutan &ldquo;Ustadz&rdquo; ditambahkan otomatis. Nama ini dipakai saat login.</span></div>' +
@@ -1763,23 +1768,50 @@ function addedModal(d, opt) {
 }
 function waOfUser(u) { const s = u && S.santriList.find((x) => x.id === u.santriId); return s ? s.wa : ''; }
 
+// Pengaturan: tiap bagian bisa dibuka-tutup (hanya satu terbuka), dikelompokkan
+function accRow(key, icon, title, summary, body, opt) {
+  opt = opt || {};
+  const open = S.setOpen === key;
+  return '<div class="acc' + (open ? ' open' : '') + '" id="set-' + key + '"><button class="acc-h" data-act="acc" data-v="' + key + '" aria-expanded="' + open + '" aria-controls="setb-' + key + '">' +
+    '<span class="acc-ic ' + (opt.tone || 'ok') + '">' + ic(icon) + '</span><span class="grow"><span class="acc-t">' + title + '</span><span class="acc-s">' + esc(summary) + '</span></span>' +
+    (opt.badge ? '<span class="acc-badge">' + opt.badge + '</span>' : '') + '<span class="acc-chev">' + ic('chev') + '</span></button>' +
+    (open ? '<div class="acc-b" id="setb-' + key + '">' + body + '</div>' : '') + '</div>';
+}
+const accGroup = (label, rows) => (rows.filter(Boolean).length ? '<div class="acc-cap">' + label + '</div><section class="card acc-group">' + rows.filter(Boolean).join('') + '</section>' : '');
+function fpBodyHTML() {
+  const f = fpGet(); const on = !!(f && S.user && f.uid === S.user.uid);
+  return '<p class="small" style="margin:0">' + (on ? 'Sidik jari aktif di HP ini. Di halaman masuk, ketuk ikon sidik jari di samping tombol Masuk.' : f ? 'Di HP ini sidik jari sedang aktif untuk akun ' + esc(f.label) + '. Mengaktifkan untuk akun Anda akan menggantikannya.' : 'Masuk tanpa mengetik password, cukup sentuh sensor sidik jari HP ini.') + '</p>' +
+    (on ? '<button class="btn ghost" style="align-self:flex-start" data-act="fp-off">Matikan sidik jari</button>' : '<button class="btn" style="align-self:flex-start" data-act="fp-setup">' + ic('finger') + 'Aktifkan sidik jari</button>');
+}
 function pagePengaturan() {
   const dark = document.body.classList.contains('dark');
-  let html = '<section class="card"><div class="row"><span class="avatar lg">' + esc(initials(S.user.name)) + '</span><div><h2 style="font-size:18px">' + esc(dispName(S.user)) + '</h2><div class="muted small">' + esc(roleLabel(S.user.role)) + (isAdmin() ? ' · akses penuh' : '') + '</div></div></div></section>';
+  let html = '<section class="card"><div class="row"><span class="avatar lg">' + esc(initials(S.user.name)) + '</span><div class="grow"><h2 style="font-size:18px">' + esc(dispName(S.user)) + '</h2><div class="muted small">' + esc(roleLabel(S.user.role)) + (isAdmin() ? ' · akses penuh' : '') + '</div></div><button class="btn sm danger-ghost" data-act="logout">' + ic('out') + 'Keluar</button></div></section>';
   if (isAdmin()) {
-    html += '<section class="card" style="background:var(--deep);color:#fff"><div class="row"><div class="iconbox" style="background:rgba(231,200,115,.16);color:var(--gold)">' + ic('pdf') + '</div><div style="flex:1"><h2>PDF data semua santri &amp; wali</h2><div class="small" style="color:#C9D8D2">' + allSantri().length + ' santri · biodata, alamat, tingkatan &amp; posisi terakhir, nama &amp; WA wali, rekap kehadiran bulan ini</div></div></div>' +
-      '<form id="f-allpdf" class="row" novalidate><label class="sr" for="ap-sort">Urutkan</label><select class="input" id="ap-sort" style="flex:1 1 200px;background:#fff;color:#13241F"><option value="tingkatan">Urut per tingkatan</option><option value="nama">Urut per nama</option><option value="blok">Urut per alamat (blok)</option></select><button class="btn gold" type="submit">' + ic('down') + 'Unduh PDF</button></form></section>';
-    html += resetReqHTML() + accountsHTML();
-    const inf = S.infaq || {};
-    html += '<section class="card"><h2>Rekening infaq</h2><form id="f-infaq" class="form-col" novalidate><div class="grid2"><div class="field"><label for="if-bank">Nama bank</label><input class="input" id="if-bank" value="' + esc(inf.bank || '') + '"></div><div class="field"><label for="if-rek">Nomor rekening</label><input class="input" id="if-rek" inputmode="numeric" value="' + esc(inf.rekening || '') + '"></div></div><div class="field"><label for="if-an">Atas nama</label><input class="input" id="if-an" value="' + esc(inf.atasNama || '') + '"></div><button class="btn" type="submit" style="align-self:flex-start">Simpan rekening</button></form></section>';
-    const k = S.kontak || {};
-    html += '<section class="card"><h2>Kontak Admin</h2><p class="hint" style="margin:0">Dipakai tombol &ldquo;Hubungi Admin&rdquo; untuk wali yang baru mendaftar. Bisa dilihat tanpa login.</p><form id="f-kontak" class="form-col" novalidate><div class="grid2"><div class="field"><label for="kt-nama">Nama</label><input class="input" id="kt-nama" value="' + esc(k.nama || '') + '" placeholder="Contoh: Admin Musholla"></div><div class="field"><label for="kt-wa">Nomor WhatsApp</label><input class="input" id="kt-wa" type="tel" inputmode="tel" value="' + esc(k.wa || '') + '" placeholder="08xx-xxxx-xxxx"></div></div><button class="btn" type="submit" style="align-self:flex-start">Simpan kontak</button></form></section>';
-    html += '<section class="card"><div class="card-head"><h2>Jadwal kajian</h2><button class="btn sm" data-act="nav" data-route="kajian">Kelola jadwal</button></div><p class="hint" style="margin:0">Hanya Admin yang dapat menambah dan mengubah jadwal kajian.</p></section>';
+    const A = accountsHTML(true);
+    const inf = S.infaq || {}; const k = S.kontak || {};
+    html += accGroup('PERLU TINDAKAN', [
+      A.nPend ? accRow('pend', 'userplus', 'Pendaftaran baru', 'Menunggu konfirmasi Admin', A.pend, { badge: A.nPend, tone: 'gold' }) : '',
+      S.resets.length ? accRow('req', 'lock', 'Permintaan lupa password', S.resets.map((r) => r.nama).slice(0, 2).join(', ') + (S.resets.length > 2 ? ' +' + (S.resets.length - 2) : ''), resetReqHTML(), { badge: S.resets.length, tone: 'gold' }) : '']);
+    html += accGroup('DATA &amp; AKUN', [
+      accRow('pdf', 'pdf', 'Unduh PDF data santri &amp; wali', allSantri().length + ' santri · biodata, wali &amp; rekap kehadiran'.replace(/&amp;/g, '&'),
+        '<p class="small" style="margin:0">Biodata, alamat, tingkatan &amp; posisi terakhir, nama &amp; WA wali, rekap kehadiran bulan ini.</p><form id="f-allpdf" class="row" novalidate><label class="sr" for="ap-sort">Urutkan</label><select class="input" id="ap-sort" style="flex:1 1 200px"><option value="tingkatan">Urut per tingkatan</option><option value="nama">Urut per nama</option><option value="blok">Urut per alamat (blok)</option></select><button class="btn gold" type="submit">' + ic('down') + 'Unduh PDF</button></form>'),
+      accRow('staff', 'users', 'Akun pengurus', A.nStaff + ' akun · Admin & Ustadz', A.staff),
+      accRow('wali', 'user', 'Akun wali santri', A.nWali + ' akun', A.wali)]);
+    html += accGroup('MUSHOLLA', [
+      accRow('infaq', 'bank', 'Rekening infaq', inf.bank ? inf.bank + ' · ' + (inf.rekening || '-') + (inf.atasNama ? ' · a.n. ' + inf.atasNama : '') : 'Belum diisi',
+        '<form id="f-infaq" class="form-col" novalidate><div class="grid2"><div class="field"><label for="if-bank">Nama bank</label><input class="input" id="if-bank" value="' + esc(inf.bank || '') + '"></div><div class="field"><label for="if-rek">Nomor rekening</label><input class="input" id="if-rek" inputmode="numeric" value="' + esc(inf.rekening || '') + '"></div></div><div class="field"><label for="if-an">Atas nama</label><input class="input" id="if-an" value="' + esc(inf.atasNama || '') + '"></div><button class="btn" type="submit" style="align-self:flex-start">Simpan rekening</button></form>'),
+      accRow('kontak', 'bell', 'Kontak Admin', k.wa ? (k.nama ? k.nama + ' · ' : '') + k.wa : 'Belum diisi',
+        '<p class="hint" style="margin:0">Dipakai tombol &ldquo;Hubungi Admin&rdquo; untuk wali yang baru mendaftar. Bisa dilihat tanpa login.</p><form id="f-kontak" class="form-col" novalidate><div class="grid2"><div class="field"><label for="kt-nama">Nama</label><input class="input" id="kt-nama" value="' + esc(k.nama || '') + '" placeholder="Contoh: Admin Musholla"></div><div class="field"><label for="kt-wa">Nomor WhatsApp</label><input class="input" id="kt-wa" type="tel" inputmode="tel" value="' + esc(k.wa || '') + '" placeholder="08xx-xxxx-xxxx"></div></div><button class="btn" type="submit" style="align-self:flex-start">Simpan kontak</button></form>'),
+      accRow('kajian', 'cal', 'Jadwal kajian', (S.kajian || []).length + ' jadwal', '<p class="hint" style="margin:0">Hanya Admin yang dapat menambah dan mengubah jadwal kajian.</p><button class="btn" style="align-self:flex-start" data-act="nav" data-route="kajian">' + ic('cal') + 'Kelola jadwal</button>')]);
   }
-  html += fsCardHTML();
-  html += fpCardHTML();
-  html += '<section class="card"><h2>Ubah password</h2><form id="f-pass" class="form-col" novalidate><div class="field"><label for="pw-old">Password sekarang</label><input class="input" id="pw-old" type="password" autocomplete="current-password"></div><div class="grid2"><div class="field"><label for="pw-new">Password baru</label><input class="input" id="pw-new" type="password" autocomplete="new-password"><span class="hint">Minimal 6 karakter.</span></div><div class="field"><label for="pw-new2">Ulangi password baru</label><input class="input" id="pw-new2" type="password" autocomplete="new-password"></div></div><div id="pw-err"></div><button class="btn" type="submit" style="align-self:flex-start">Simpan password</button></form></section>';
-  html += '<section class="card"><button class="nav" style="color:var(--ink);padding:0" data-act="theme">' + ic('moon') + '<span>Mode gelap</span><span class="toggle' + (dark ? ' on' : '') + '"></span></button></section>';
+  const fsLbl = ['Kecil', 'Normal', 'Besar'][getFs()] || 'Normal';
+  const fpOn = (() => { const f = fpGet(); return !!(f && f.uid === S.user.uid); })();
+  html += accGroup('AKUN SAYA', [
+    accRow('fs', 'typo', 'Ukuran tulisan', fsLbl, fsCardHTML()),
+    FPX.ok ? accRow('fp', 'finger', 'Masuk dengan sidik jari', fpOn ? 'Aktif di HP ini' : 'Belum aktif di HP ini', fpBodyHTML()) : '',
+    accRow('pass', 'key', 'Ubah password', 'Ganti password akun Anda',
+      '<form id="f-pass" class="form-col" novalidate><div class="field"><label for="pw-old">Password sekarang</label><input class="input" id="pw-old" type="password" autocomplete="current-password"></div><div class="grid2"><div class="field"><label for="pw-new">Password baru</label><input class="input" id="pw-new" type="password" autocomplete="new-password"><span class="hint">Minimal 6 karakter.</span></div><div class="field"><label for="pw-new2">Ulangi password baru</label><input class="input" id="pw-new2" type="password" autocomplete="new-password"></div></div><div id="pw-err"></div><button class="btn" type="submit" style="align-self:flex-start">Simpan password</button></form>'),
+    '<div class="acc"><button class="acc-h" data-act="theme" aria-pressed="' + dark + '"><span class="acc-ic ok">' + ic('moon') + '</span><span class="grow"><span class="acc-t">Mode gelap</span><span class="acc-s">' + (dark ? 'Aktif' : 'Mati') + '</span></span><span class="toggle' + (dark ? ' on' : '') + '"></span></button></div>']);
   return html;
 }
 
@@ -1845,7 +1877,8 @@ const ACT = {
   'fp-off': () => { fpSet(null); render(); toast('Sidik jari dimatikan di HP ini.'); },
   logout: async () => { closeModal(); S.authMsg = ''; S.passMode = 'tgl'; S.authView = 'login'; S.mySantri = null; S.form = null; S.selSantri = null; S.regPrefill = null; await API.logout(); },
   nav: (el) => go(el.dataset.route),
-  'go-pendaftaran': () => { go('pengaturan'); setTimeout(() => { const x = document.getElementById('pendaftaran'); if (x) x.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60); },
+  acc: (el) => { const k = el.dataset.v; S.setOpen = S.setOpen === k ? '' : k; render(); const x = document.getElementById('set-' + k); if (x && S.setOpen) x.scrollIntoView({ block: 'nearest' }); },
+  'go-pendaftaran': () => { S.setOpen = 'pend'; go('pengaturan'); setTimeout(() => { const x = document.getElementById('pendaftaran'); if (x) x.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60); },
   drawer: () => { S.drawer = !S.drawer; render(); },
   theme: () => toggleTheme(),
   notif: () => { S.notifOpen = !S.notifOpen; if (S.notifOpen && S.ns) { computeNotifs().forEach((n) => { S.ns.seen[n.id] = 1; }); nsSave(); } render(); },
@@ -1900,6 +1933,7 @@ const ACT = {
     if (!n || !n.route) { render(); return; }
     if (n.sel) { S.selSantri = n.sel; S.santriTab = 'detail'; }
     if (n.tab) S.santriTab = n.tab;
+    if (n.route === 'pengaturan') S.setOpen = String(n.hl || '').startsWith('req-') ? 'req' : 'pend';
     go(n.route); highlight(n.hl); toast('Dibuka dari pemberitahuan. Ditandai sudah dibaca.');
   },
   'notif-clear': () => { computeNotifs().forEach((n) => { S.ns.cleared[n.id] = 1; S.ns.read[n.id] = 1; S.ns.seen[n.id] = 1; }); nsSave(); render(); toast('Pemberitahuan dibersihkan. Masih bisa dilihat di riwayat.'); },
@@ -2079,12 +2113,12 @@ const SUBMIT = {
   },
   'f-kontak': async (f) => {
     const v = { nama: f.querySelector('#kt-nama').value.trim(), wa: f.querySelector('#kt-wa').value.trim() };
-    await withBusy(f.querySelector('[type=submit]'), async () => { try { await API.saveKontak(v); S.kontak = v; toast('Kontak Admin disimpan.'); } catch (e) { toast(errText(e)); } });
+    await withBusy(f.querySelector('[type=submit]'), async () => { try { await API.saveKontak(v); S.kontak = v; render(); toast('Kontak Admin disimpan.'); } catch (e) { toast(errText(e)); } });
   },
   'f-infaq': async (f) => {
     const v = (id) => f.querySelector('#' + id).value.trim();
     const d = { bank: v('if-bank'), rekening: v('if-rek'), atasNama: v('if-an') };
-    await withBusy(f.querySelector('[type=submit]'), async () => { try { await API.saveSetting('infaq', d); S.infaq = d; toast('Rekening infaq disimpan.'); } catch (e) { toast(errText(e)); } });
+    await withBusy(f.querySelector('[type=submit]'), async () => { try { await API.saveSetting('infaq', d); S.infaq = d; render(); toast('Rekening infaq disimpan.'); } catch (e) { toast(errText(e)); } });
   },
   'f-newpass': async (f) => {
     const a = f.querySelector('#np-1').value, b = f.querySelector('#np-2').value;
