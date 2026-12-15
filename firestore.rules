@@ -1,0 +1,91 @@
+rules_version = '2';
+// Aturan keamanan database Data Santri Al-Falah (skema v5)
+// - Admin  : akses penuh
+// - Ustadz : membaca & menambah/mengubah santri, menulis progres
+// - Wali baru (daftar sendiri) : menunggu konfirmasi admin (approved == false)
+// - Wali   : hanya data & progres anaknya sendiri, hanya boleh mengubah status verifikasi
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function hasProfile() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function myRole() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role; }
+    function isAdmin() { return hasProfile() && myRole() == 'admin'; }
+    function isStaff() { return hasProfile() && myRole() in ['admin', 'ustadz']; }
+    function isStr(v, max) { return v is string && v.size() <= max; }
+    function myDoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    // akun lama tanpa kolom approved dianggap sudah disetujui
+    function isApproved() { return hasProfile() && (myRole() in ['admin', 'ustadz'] || myDoc().get('approved', true) == true); }
+
+    // nama login -> email akun (boleh dibaca satu per satu sebelum login, tidak bisa didaftar semua)
+    match /logins/{sl} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if isStaff() || (signedIn() && request.resource.data.uid == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
+    // daftar nama santri untuk pilihan nama di halaman login (nama & blok saja)
+    match /directory/{sl} {
+      allow read: if true;
+      allow create: if isStaff() || (isApproved() && request.resource.data.uid == request.auth.uid);
+      allow update: if isStaff();
+      allow delete: if isAdmin();
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isStaff());
+      allow create: if isAdmin()
+        || (isStaff() && request.resource.data.role == 'wali')
+        || (signedIn() && request.auth.uid == uid && request.resource.data.role == 'wali' && request.resource.data.approved == false);
+      allow update: if isAdmin() || (signedIn() && request.auth.uid == uid && request.resource.data.role == resource.data.role
+        && request.resource.data.get('approved', true) == resource.data.get('approved', true));
+      allow delete: if isAdmin();
+    }
+
+    match /santri/{id} {
+      allow read: if isStaff() || (signedIn() && (resource.data.waliUid == request.auth.uid || request.auth.uid == id));
+      allow create: if isStaff() || (signedIn() && request.resource.data.waliUid == request.auth.uid && (isApproved() || request.resource.data.pending == true));
+      allow update: if isStaff() || (signedIn() && resource.data.waliUid == request.auth.uid && request.resource.data.waliUid == request.auth.uid
+        && request.resource.data.get('pending', false) == resource.data.get('pending', false));
+      allow delete: if isAdmin();
+    }
+
+    match /progres/{id} {
+      allow read: if isStaff() || (signedIn() && resource.data.waliUid == request.auth.uid);
+      allow create, delete: if isStaff();
+      allow update: if isStaff()
+        || (signedIn() && resource.data.waliUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['verified', 'verifiedAt']));
+    }
+
+    // permintaan lupa password (boleh dikirim tanpa login)
+    match /resetRequests/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['nama', 'wa', 'pesan', 'createdAt'])
+        && isStr(request.resource.data.nama, 80) && isStr(request.resource.data.wa, 30)
+        && isStr(request.resource.data.pesan, 300) && isStr(request.resource.data.createdAt, 40);
+      allow read, delete: if isAdmin();
+    }
+
+    // status & riwayat pemberitahuan milik masing-masing akun
+    match /notifState/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // kontak Admin (boleh dibaca wali yang baru mendaftar)
+    match /publicInfo/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /kajian/{id} {
+      allow read: if isApproved();
+      allow write: if isAdmin();
+    }
+
+    match /settings/{id} {
+      allow read: if isApproved();
+      allow write: if isAdmin();
+    }
+  }
+}
